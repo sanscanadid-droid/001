@@ -1,0 +1,17 @@
+name: 001 flotante
+on:
+  workflow_dispatch:
+  push:
+    paths: [android-001.zip, .github/workflows/flotante.yml]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - run: unzip android-001.zip -d build001 && cd build001 && gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: 001-apk, path: build001/app/build/outputs/apk/debug/app-debug.apk}
