@@ -1,0 +1,199 @@
+name: Crear APK de 001
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Escribir la app
+        run: |
+          mkdir -p pet/src/main/java/com/mascota/p001 pet/src/main/assets
+          if [ -f 001.png ]; then cp 001.png pet/src/main/assets/; fi
+          cd pet
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "p001"
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.mascota.p001'
+              compileSdk 34
+              defaultConfig { applicationId 'com.mascota.p001'; minSdk 26; targetSdk 33; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <application android:label="001" android:theme="@android:style/Theme.DeviceDefault">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".PetService"/>
+              </application>
+          </manifest>
+          EOF
+          cat > src/main/java/com/mascota/p001/MainActivity.java <<'EOF'
+          package com.mascota.p001;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+
+          public class MainActivity extends Activity {
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setGravity(Gravity.CENTER);
+                  Button show = new Button(this);
+                  show.setText("Mostrar a 001");
+                  show.setOnClickListener(v -> {
+                      if (!Settings.canDrawOverlays(this)) {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                  Uri.parse("package:" + getPackageName())));
+                      } else {
+                          startForegroundService(new Intent(this, PetService.class));
+                      }
+                  });
+                  Button hide = new Button(this);
+                  hide.setText("Ocultar");
+                  hide.setOnClickListener(v -> stopService(new Intent(this, PetService.class)));
+                  l.addView(show);
+                  l.addView(hide);
+                  setContentView(l);
+              }
+          }
+          EOF
+          cat > src/main/java/com/mascota/p001/PetService.java <<'EOF'
+          package com.mascota.p001;
+          import android.app.*;
+          import android.content.Intent;
+          import android.graphics.*;
+          import android.os.*;
+          import android.view.*;
+          import android.widget.*;
+
+          public class PetService extends Service {
+              private WindowManager wm;
+              private ImageView pet;
+              private WindowManager.LayoutParams p;
+              private final Handler h = new Handler(Looper.getMainLooper());
+              private int dir = 1, tick = 0;
+              private boolean dragging = false;
+              private final String[] frases = {"Hola, soy 001.", "Te estoy observando.", "¿En qué piensas?"};
+
+              private final Runnable walk = new Runnable() {
+                  @Override public void run() {
+                      tick++;
+                      // camina 6 segundos y descansa 4
+                      if (!dragging && tick % 200 < 120) {
+                          int max = getResources().getDisplayMetrics().widthPixels - pet.getWidth();
+                          p.x += 3 * dir;
+                          if (p.x >= max) dir = -1;
+                          if (p.x <= 0) dir = 1;
+                          pet.setScaleX(dir);
+                          wm.updateViewLayout(pet, p);
+                      }
+                      pet.setTranslationY((float) Math.sin(tick / 6.0) * 6);
+                      h.postDelayed(this, 50);
+                  }
+              };
+
+              @Override public IBinder onBind(Intent i) { return null; }
+
+              @Override public void onCreate() {
+                  super.onCreate();
+                  NotificationManager nm = getSystemService(NotificationManager.class);
+                  nm.createNotificationChannel(new NotificationChannel("pet", "001", NotificationManager.IMPORTANCE_LOW));
+                  startForeground(1, new Notification.Builder(this, "pet")
+                          .setContentTitle("001 está contigo")
+                          .setSmallIcon(android.R.drawable.star_on).build());
+                  wm = getSystemService(WindowManager.class);
+                  float d = getResources().getDisplayMetrics().density;
+                  pet = new ImageView(this);
+                  pet.setImageBitmap(load());
+                  p = new WindowManager.LayoutParams((int) (110 * d), (int) (170 * d),
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                  p.gravity = Gravity.TOP | Gravity.LEFT;
+                  p.y = (int) (400 * d);
+                  pet.setOnTouchListener(new View.OnTouchListener() {
+                      float sx, sy; int ox, oy;
+                      @Override public boolean onTouch(View v, MotionEvent e) {
+                          if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                              dragging = true; sx = e.getRawX(); sy = e.getRawY(); ox = p.x; oy = p.y;
+                          } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                              p.x = ox + (int) (e.getRawX() - sx);
+                              p.y = oy + (int) (e.getRawY() - sy);
+                              wm.updateViewLayout(pet, p);
+                          } else {
+                              dragging = false;
+                              if (Math.abs(e.getRawX() - sx) < 15 && Math.abs(e.getRawY() - sy) < 15)
+                                  Toast.makeText(PetService.this, frases[tick % frases.length], Toast.LENGTH_SHORT).show();
+                          }
+                          return true;
+                      }
+                  });
+                  wm.addView(pet, p);
+                  h.post(walk);
+              }
+
+              private Bitmap load() {
+                  try (java.io.InputStream in = getAssets().open("001.png")) {
+                      BitmapFactory.Options o = new BitmapFactory.Options();
+                      o.inSampleSize = 2;
+                      return BitmapFactory.decodeStream(in, null, o);
+                  } catch (Exception e) {
+                      // dibujo provisional
+                      Bitmap b = Bitmap.createBitmap(220, 340, Bitmap.Config.ARGB_8888);
+                      Canvas c = new Canvas(b);
+                      Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+                      q.setColor(Color.BLACK); c.drawRoundRect(35, 20, 185, 260, 75, 75, q);
+                      q.setColor(0xFFF5D6C6); c.drawCircle(110, 100, 55, q);
+                      q.setColor(Color.RED); c.drawCircle(90, 105, 9, q); c.drawCircle(130, 105, 9, q);
+                      q.setColor(0xFF222222); c.drawRoundRect(60, 160, 160, 320, 30, 30, q);
+                      q.setColor(Color.RED); q.setTextSize(40); q.setTextAlign(Paint.Align.CENTER);
+                      c.drawText("001", 110, 230, q);
+                      return b;
+                  }
+              }
+
+              @Override public void onDestroy() {
+                  h.removeCallbacks(walk);
+                  wm.removeView(pet);
+                  super.onDestroy();
+              }
+          }
+          EOF
+          gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mascota-001
+          path: pet/build/outputs/apk/debug/*.apk
+      - name: Publicar descarga directa
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp pet/build/outputs/apk/debug/*.apk 001.apk
+          gh release create "v${{ github.run_number }}" 001.apk --title "001" --notes "App de 001" --latest
